@@ -52,9 +52,11 @@ button:disabled { opacity: .5; cursor: default; }
 .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
 .row label { display: flex; gap: 7px; align-items: baseline; }
 #preset { width: auto; }
+#templates { margin: 0; }
+#folderStatus.bad { color: var(--bad); }
 #out { min-height: 46vh; line-height: 1.55; }
 #count { margin-left: auto; font-size: 13px; color: var(--muted); }
-#editedBar { margin: 0 0 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; font-size: 13px; }
+#editedBar, .notice { margin: 0 0 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; font-size: 13px; }
 .status { min-height: 1.4em; margin: 8px 0 0; font-size: 13px; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
 .status.bad { color: var(--bad); }
 details { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 12px; }
@@ -66,13 +68,19 @@ summary { cursor: pointer; margin-bottom: 10px; }
 <body>
 <header>
   <h1>Persona Builder</h1>
-  <label class="row" style="margin:0"><span class="lab">Start from</span><select id="preset"></select></label>
+  <div class="row" id="templates">
+    <span id="folderStatus" class="lab" role="status"></span>
+    <button id="folder"></button>
+    <label><span class="lab">Start from</span><select id="preset"></select></label>
+    <input id="folderInput" type="file" webkitdirectory hidden>
+  </div>
 </header>
 <main>
   <div>
     <div id="form"></div>
     <section>
       <h2>Custom notes, written up by a language model</h2>
+      <div id="previewNote" class="notice" hidden></div>
       <textarea id="notes" rows="5" aria-label="Custom notes" placeholder="Anything the options above don't cover, in rough words. For example: he runs a gym and only the regulars know what he can do."></textarea>
       <div class="row">
         <label><input type="radio" name="mode" value="add" checked> Add as a new section</label>
@@ -107,7 +115,8 @@ summary { cursor: pointer; margin-bottom: 10px; }
       <textarea id="out" aria-label="Persona text" spellcheck="false"></textarea>
       <div class="row">
         <button id="copy" class="primary">Copy</button>
-        <button id="save">Save as .txt</button>
+        <button id="save">Save persona</button>
+        <button id="export">Export .txt</button>
         <button id="undo" disabled>Undo last replace</button>
         <span id="count"></span>
       </div>
@@ -134,17 +143,6 @@ const DEFAULTS = {
   demon: "Galon", formTime: "a few hours to 3 days", noAttack: true, nonMalicious: true, contraception: true, pleasure: true,
   feral: false, feralAct: "force",
   touch: false, touchIndirect: true
-};
-
-// ---------- Presets: each existing file, as differences from the defaults ----------
-const GENE = { height: "5'8", ethnicity: "Chinese", cause: "gene", trigger: "Ingestion", muscles: false, duration: "temporary", lactation: true };
-const PRESETS = {
-  "Common core (shared by all)": {},
-  "Daniel Lim": { ...GENE, name: "Daniel Lim", age: 18 },
-  "Daniel Sim": { ...GENE, name: "Daniel Sim", age: 24, control: true, method: "sigil", keepSelf: false },
-  "Eugene Lim": { name: "Eugene Lim", age: 40, height: "5'8", ethnicity: "Chinese", powers: true, cause: "superpower", lactation: true, control: true },
-  "Peter Fisher": { name: "Peter Fisher", age: 25, virile: true, control: true, feral: true },
-  "Ryan Holt": { name: "Ryan Holt", age: 25, trigger: "Consumption", touch: true }
 };
 
 // ---------- Form layout ----------
@@ -237,6 +235,33 @@ function upgradeDraft(old = {}) {
 }
 const ageOk = s => Number.isInteger(Number(s.age)) && Number(s.age) >= 18;
 const mentionsMinor = text => [...String(text).matchAll(/\b(\d{1,2})[\s-]*(?:years?|yrs?|y)[\s-]*(?:old|\/?o)\b/gi)].some(m => Number(m[1]) < 18);
+
+// ---------- Persona files ----------
+// One JSON file per persona: the options that produce it, plus the finished text for reading or reuse elsewhere.
+const fileName = s => clean(s.name).replace(/[<>:"/\\|?*]/g, "").replace(/\s+/g, "_");
+function toFile(s, text, edited) {
+  const options = Object.fromEntries(Object.keys(DEFAULTS).map(k => [k, s[k]]));
+  options.age = Number(s.age);
+  return JSON.stringify({ format: "persona-builder", version: 1, options, edited, text }, null, 2) + "\n";
+}
+// Missing or invalid options fall back to the defaults, so hand-edited and older files still load.
+function fromFile(raw) {
+  let data = null;
+  try { data = JSON.parse(raw); } catch { throw new Error("it isn't valid JSON"); }
+  if (!data || typeof data.options !== "object" || !data.options) throw new Error("it isn't a persona file");
+  const given = upgradeDraft(data.options), state = { ...DEFAULTS };
+  for (const [k, d] of Object.entries(DEFAULTS)) {
+    const v = given[k];
+    if (typeof d === "boolean" ? typeof v === "boolean" : typeof v === "string" || typeof v === "number") state[k] = v;
+  }
+  for (const f of SECTIONS.flatMap(s => s[1])) {
+    if (f.t === "select" && !f.opts.some(o => (Array.isArray(o) ? o[0] : o) === state[f.k])) state[f.k] = DEFAULTS[f.k];
+  }
+  if (state.heightUnit !== "metric") state.heightUnit = "imperial";
+  const edited = data.edited === true && typeof data.text === "string";
+  if (!ageOk(state) || (edited && mentionsMinor(data.text))) throw new Error("the age must be 18 or older");
+  return { state, edited, text: edited ? data.text : "" };
+}
 
 // ---------- Height ----------
 // Returns centimetres or total inches, or null if the text isn't a height in that unit.
@@ -618,7 +643,8 @@ function updateOutputInfo() {
   $("count").textContent = `${n.toLocaleString()} characters, about ${Math.round(n / 4).toLocaleString()} tokens`;
   $("editedBar").hidden = !edited;
   $("undo").disabled = !previous;
-  $("copy").disabled = $("save").disabled = !n;
+  $("copy").disabled = $("export").disabled = !n;
+  $("save").disabled = !n || !ageOk(state);
 }
 function refresh() {
   for (const { f, wrap } of Object.values(controls)) if (f.when) wrap.hidden = !f.when(state);
@@ -633,16 +659,23 @@ function refresh() {
 function remember() { previous = { text: $("out").value, edited, state: { ...state } }; }
 function setEdited(text) { edited = true; $("out").value = text; refresh(); }
 
-for (const name of Object.keys(PRESETS)) $("preset").add(new Option(name, name));
-$("preset").add(new Option("Choose a persona…", "", true, true), 0);
-$("preset").onchange = e => {
-  if (!e.target.value) return;
+function loadTemplate(t) {
+  job?.abort(); // a reply still on its way belongs to the previous persona
   remember();
+  // Keep whichever height unit is selected.
   const unit = state.heightUnit;
-  state = { ...DEFAULTS, ...PRESETS[e.target.value] };
-  // Presets are written in feet and inches; keep whichever unit is selected.
-  state.height = convertHeight(state.height, "imperial", unit) ?? state.height; state.heightUnit = unit;
-  edited = false; fillForm(); refresh(); e.target.value = "";
+  state = { ...t.state };
+  state.height = convertHeight(state.height, state.heightUnit, unit) ?? state.height; state.heightUnit = unit;
+  edited = t.edited;
+  if (edited) $("out").value = t.text;
+  fillForm(); refresh();
+}
+$("preset").onchange = async e => {
+  const choice = e.target.value; e.target.value = "";
+  if (choice === "default") return loadTemplate({ state: DEFAULTS, edited: false, text: "" });
+  const file = choice.slice(5);
+  try { loadTemplate(fromFile(await (await personas.get(file)()).text())); }
+  catch (err) { say("outStatus", `Couldn't load ${file}: ${err.message}.`, true); }
 };
 $("out").oninput = () => { edited = true; updateOutputInfo(); saveDraft(); };
 $("rebuild").onclick = () => { remember(); edited = false; refresh(); };
@@ -657,21 +690,120 @@ $("copy").onclick = async () => {
   catch { $("out").select(); if (!document.execCommand("copy")) return say("outStatus", "Couldn't copy. Select the text and press Ctrl+C.", true); }
   say("outStatus", "Copied.");
 };
-$("save").onclick = async () => {
-  const file = (clean(state.name).replace(/[<>:"/\\|?*]/g, "").replace(/\s+/g, "_") || "Persona") + ".txt";
-  const text = $("out").value;
-  if (window.showSaveFilePicker) {
-    try {
-      const h = await showSaveFilePicker({ suggestedName: file, types: [{ description: "Text file", accept: { "text/plain": [".txt"] } }] });
-      const w = await h.createWritable(); await w.write(text); await w.close();
-      return say("outStatus", `Saved ${h.name}.`);
-    } catch (e) { if (e.name === "AbortError") return; }
-  }
+function download(file, text, type) {
   const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([text], { type: "text/plain" })); a.download = file; a.click();
+  a.href = URL.createObjectURL(new Blob([text], { type })); a.download = file; a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
+$("export").onclick = () => {
+  const file = (fileName(state) || "Persona") + ".txt";
+  download(file, $("out").value, "text/plain");
   say("outStatus", `Sent ${file} to your downloads.`);
 };
+
+// ---------- Personas folder ----------
+// Chrome and Edge can read and save to a folder the user picks. Other browsers can only read it, so saving downloads a file.
+const CAN_PICK = typeof window.showDirectoryPicker === "function";
+let personas = new Map();   // file name -> function returning its File
+let folder = null;          // folder in use
+let knownFolder = null;     // folder from last time, which the browser may need permission to reopen
+
+function idb(mode, action) {
+  return new Promise((resolve, reject) => {
+    const open = indexedDB.open("personaBuilder", 1);
+    open.onupgradeneeded = () => open.result.createObjectStore("kv");
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const db = open.result, tx = db.transaction("kv", mode), req = action(tx.objectStore("kv"));
+      tx.oncomplete = () => { db.close(); resolve(req.result); };
+      tx.onerror = tx.onabort = () => { db.close(); reject(tx.error); };
+    };
+  });
+}
+
+function showPersonas(found, where) {
+  const names = [...found.keys()].sort((a, b) => a.localeCompare(b));
+  const changed = names.join("/") !== [...personas.keys()].join("/") || !$("preset").length;
+  personas = new Map(names.map(n => [n, found.get(n)]));
+  if (changed) {
+    const label = n => n.replace(/\.json$/i, "").replace(/_/g, " ");
+    $("preset").replaceChildren(new Option("Choose a persona…", ""), new Option("Default (shared traits)", "default"), ...names.map(n => new Option(label(n), "file:" + n)));
+  }
+  $("folder").textContent = where ? "Change folder" : knownFolder ? "Reconnect personas folder" : "Open personas folder";
+  say("folderStatus", !where ? "" : names.length ? `${names.length} persona${names.length === 1 ? "" : "s"} loaded` : `No personas in "${where}" yet`);
+}
+async function scanFolder() {
+  const found = new Map();
+  for await (const entry of folder.values()) {
+    if (entry.kind === "file" && /\.json$/i.test(entry.name)) found.set(entry.name, () => entry.getFile());
+  }
+  showPersonas(found, folder.name);
+}
+async function useFolder(handle) {
+  // If the folder above was picked, use the "personas" folder inside it.
+  try { folder = await handle.getDirectoryHandle("personas"); } catch { folder = handle; }
+  await scanFolder();
+}
+function lostFolder(message) { folder = null; showPersonas(new Map(), ""); say("folderStatus", message, true); }
+
+// Returns true once a folder is ready to use.
+async function openFolder() {
+  try {
+    if (knownFolder && !folder) {
+      if (await knownFolder.requestPermission({ mode: "readwrite" }) === "granted") { await useFolder(knownFolder); return true; }
+      knownFolder = null; lostFolder("Access wasn't allowed. You can pick a folder instead.");
+      return false;
+    }
+    const handle = await showDirectoryPicker({ id: "personas", mode: "readwrite" });
+    await useFolder(handle);
+    knownFolder = handle;
+    idb("readwrite", s => s.put(handle, "folder")).catch(() => {});
+    return true;
+  } catch (e) {
+    if (e.name === "AbortError") return false;
+    knownFolder = null;
+    lostFolder(e.name === "NotFoundError" ? "That folder has moved. Pick it again." : `Couldn't open the folder: ${e.message}`);
+    return false;
+  }
+}
+$("folder").onclick = () => CAN_PICK ? openFolder() : $("folderInput").click();
+$("folderInput").onchange = e => {
+  const all = [...e.target.files].map(f => ({ f, path: f.webkitRelativePath.split("/") })).filter(x => /\.json$/i.test(x.f.name));
+  const inner = all.filter(x => x.path.length === 3 && x.path[1] === "personas");
+  const use = inner.length ? inner : all.filter(x => x.path.length === 2);
+  showPersonas(new Map(use.map(x => [x.f.name, async () => x.f])), inner.length ? "personas" : e.target.files[0]?.webkitRelativePath.split("/")[0] || "that folder");
+  e.target.value = "";
+};
+// Pick up files added or removed while the page was in the background.
+window.addEventListener("focus", () => { if (folder) scanFolder().catch(() => lostFolder("Lost access to the folder.")); });
+
+$("save").onclick = async () => {
+  const base = fileName(state);
+  if (!base) { controls.name.el.focus(); return say("outStatus", "Enter a name first. It's used for the file name.", true); }
+  const file = base + ".json", text = toFile(state, $("out").value, edited);
+  if (!CAN_PICK) {
+    download(file, text, "application/json");
+    return say("outStatus", `Sent ${file} to your downloads. Move it into your personas folder to use it as a template.`);
+  }
+  if (!folder && !await openFolder()) return say("outStatus", "Not saved. Open your personas folder first.", true);
+  try {
+    let exists = true;
+    try { await folder.getFileHandle(file); } catch (e) { if (e.name !== "NotFoundError") throw e; exists = false; }
+    if (exists && !confirm(`${file} already exists. Replace it?`)) return say("outStatus", "Not saved. Change the name to save a separate copy.");
+    const out = await (await folder.getFileHandle(file, { create: true })).createWritable();
+    await out.write(text); await out.close();
+    await scanFolder();
+    say("outStatus", `Saved ${file}.`);
+  } catch (e) { say("outStatus", `Couldn't save ${file}: ${e.message}`, true); }
+};
+
+showPersonas(new Map(), "");
+if (CAN_PICK) idb("readonly", s => s.get("folder")).then(async handle => {
+  if (!handle || folder) return;
+  knownFolder = handle;
+  if (await handle.queryPermission({ mode: "readwrite" }) === "granted") await useFolder(handle);
+  else showPersonas(new Map(), "");
+}).catch(() => { knownFolder = null; if (!folder) showPersonas(new Map(), ""); });
 
 // ---------- Connection settings. Each provider keeps its own key, so one is never sent to another. ----------
 const conn = store.get("conn") || {};
@@ -699,11 +831,19 @@ $("provider").onchange = () => { conn.provider = $("provider").value; showProvid
 for (const id of ["base", "key", "model", "remember"]) $(id).addEventListener("input", saveConn);
 showProvider();
 
+// App preview panes load the page from their own address type and block its internet access.
+const IN_PREVIEW = !["http:", "https:", "file:"].includes(location.protocol);
+const PREVIEW_MESSAGE = "This preview blocks internet access, so the language model can't be reached. Open persona-builder.html in Chrome or Edge instead (double-click it in its folder). Your text and key don't carry over, so copy anything you want to keep.";
+$("previewNote").hidden = !IN_PREVIEW;
+$("previewNote").textContent = PREVIEW_MESSAGE;
+
 function connection(needModel) {
+  if (IN_PREVIEW) throw new Error(PREVIEW_MESSAGE);
   const kind = $("provider").value;
   const c = { kind, base: kind === "custom" ? $("base").value.trim() : PROVIDERS[kind].base, key: $("key").value.trim(), model: $("model").value.trim() };
   const missing = !/^https?:\/\//i.test(c.base) ? "Enter a base URL starting with http:// or https://."
     : !c.key && (kind === "anthropic" || kind === "openai" || (kind === "openrouter" && needModel)) ? "Enter your API key first."
+    : /[^\x21-\x7e]/.test(c.key) ? "The API key contains a space or an unusual character. Copy it again from the provider."
     : needModel && !c.model ? "Choose a model first." : "";
   if (missing) { $("conn").open = true; throw new Error(missing); }
   return c;
@@ -713,7 +853,11 @@ async function call({ url, init }, signal) {
   try { res = await fetch(url, { ...init, signal }); }
   catch (e) {
     if (e.name === "AbortError") throw e;
-    throw new Error("Couldn't reach the provider. Check your connection, the URL, and that the server allows browser requests (CORS).");
+    throw new Error(
+      IN_PREVIEW ? PREVIEW_MESSAGE
+      : !navigator.onLine ? "You appear to be offline. Check your internet connection."
+      : $("provider").value === "custom" ? `Couldn't reach ${new URL(url).origin}. Check that the server is running, the base URL is right, and it allows browser requests (CORS).`
+      : `Couldn't reach ${new URL(url).host}. Your key wasn't checked. An ad blocker, VPN or firewall may be blocking it.`);
   }
   const raw = await res.text();
   let data = null; try { data = JSON.parse(raw); } catch {}
