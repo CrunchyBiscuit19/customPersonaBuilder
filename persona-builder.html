@@ -120,7 +120,8 @@ summary { cursor: pointer; margin-bottom: 10px; }
 "use strict";
 // ---------- Defaults: the traits every existing persona shares ----------
 const DEFAULTS = {
-  name: "", age: 25, height: "", heightUnit: "imperial", ethnicity: "", build: "", buildText: "", hair: "", eyes: "", features: "",
+  name: "", age: 25, height: "", heightUnit: "imperial", ethnicity: "", ethnicityText: "", build: "", buildText: "",
+  hairStyle: "", hairStyleText: "", hairColor: "", hairColorText: "", eyes: "", eyesText: "", features: "",
   powers: false, powersText: "super-strength and invincibility",
   hyper: true, cause: "none", causeText: "", causeSecret: true, geneSubjugation: true,
   length: "9", girth: "very girthy",
@@ -147,17 +148,24 @@ const PRESETS = {
 };
 
 // ---------- Form layout ----------
+const NONE = ["", "Not mentioned"], CUSTOM = ["custom", "Custom…"];
+const lower = (...labels) => labels.map(l => [l.toLowerCase(), l]);
 const usesSigil = s => s.control && (s.method === "sigil" || s.method === "both");
 const SECTIONS = [
   ["Who he is", [
     { k: "name", t: "text", label: "Name (used for the file name)", extra: "name", wide: true },
     { k: "age", t: "number", label: "Age (18 or older)", min: 18 },
-    { k: "ethnicity", t: "text", label: "Ethnicity", ph: "Chinese" },
+    { k: "ethnicity", t: "select", label: "Ethnicity", opts: [NONE, "African American", "Arab", "Brazilian", "British", "Chinese", "Filipino", "French", "German", "Greek", "Hispanic", "Indian", "Indonesian", "Irish", "Italian", "Japanese", "Jewish", "Korean", "Malay", "Nigerian", "Pakistani", "Persian", "Polish", "Russian", "Scandinavian", "Thai", "Turkish", "Vietnamese", "White", CUSTOM] },
+    { k: "ethnicityText", t: "text", label: "Custom ethnicity", ph: "half Japanese, half Irish", when: s => s.ethnicity === "custom" },
     { k: "height", t: "text", label: "Height", ph: "5'8", extra: "unit" },
-    { k: "build", t: "select", label: "Build", opts: [["", "Not mentioned"], "Slim", "Lean", "Average", "Athletic", "Muscular", "Stocky", "Heavyset", ["custom", "Custom…"]] },
+    { k: "build", t: "select", label: "Build", opts: [NONE, "Slim", "Lean", "Average", "Athletic", "Muscular", "Stocky", "Heavyset", CUSTOM] },
     { k: "buildText", t: "text", label: "Custom build", when: s => s.build === "custom" },
-    { k: "hair", t: "text", label: "Hair", ph: "short black" },
-    { k: "eyes", t: "text", label: "Eyes", ph: "dark brown" },
+    { k: "hairStyle", t: "select", label: "Hair style", opts: [NONE, ...lower("Short", "Medium-length", "Long", "Buzzed", "Slicked-back", "Messy", "Wavy", "Curly", "Bald"), CUSTOM] },
+    { k: "hairStyleText", t: "text", label: "Custom hair style", ph: "shoulder-length braided", when: s => s.hairStyle === "custom" },
+    { k: "hairColor", t: "select", label: "Hair color", when: s => s.hairStyle !== "bald", opts: [NONE, ...lower("Black", "Dark brown", "Brown", "Light brown", "Blond", "Red", "Auburn", "Gray", "Silver", "White"), CUSTOM] },
+    { k: "hairColorText", t: "text", label: "Custom hair color", ph: "silver-streaked black", when: s => s.hairColor === "custom" && s.hairStyle !== "bald" },
+    { k: "eyes", t: "select", label: "Eye color", opts: [NONE, ...lower("Black", "Dark brown", "Brown", "Hazel", "Amber", "Green", "Blue", "Gray"), CUSTOM] },
+    { k: "eyesText", t: "text", label: "Custom eye color", ph: "mismatched blue and brown", when: s => s.eyes === "custom" },
     { k: "features", t: "text", label: "Other physical features", ph: "Scar across the left eyebrow", wide: true },
     { k: "powers", t: "check", label: "Has publicly known superpowers" },
     { k: "powersText", t: "text", label: "Which powers", sub: true, wide: true, when: s => s.powers }
@@ -213,6 +221,20 @@ const SECTIONS = [
 const clean = v => String(v ?? "").trim().replace(/\s+/g, " ");
 const sentence = v => { v = clean(v); return v && (/[.!?]$/.test(v) ? v : v + "."); };
 const capital = v => v.charAt(0).toUpperCase() + v.slice(1);
+// The value of a dropdown that has a "Custom…" option, taken from its text field when that is selected.
+const chosen = (s, k) => clean(s[k] === "custom" ? s[k + "Text"] : s[k]);
+// Drafts saved before these were dropdowns hold free text; move it to the matching option or the custom field.
+function upgradeDraft(old = {}) {
+  const s = { ...old };
+  if ("hair" in s) { s.hairStyle = s.hair; delete s.hair; }
+  for (const f of SECTIONS[0][1]) {
+    if (f.t !== "select" || !s[f.k]) continue;
+    const values = f.opts.map(o => Array.isArray(o) ? o[0] : o), typed = clean(s[f.k]);
+    const match = values.find(v => v.toLowerCase() === typed.toLowerCase());
+    if (match !== undefined) s[f.k] = match; else { s[f.k + "Text"] = typed; s[f.k] = "custom"; }
+  }
+  return s;
+}
 const ageOk = s => Number.isInteger(Number(s.age)) && Number(s.age) >= 18;
 const mentionsMinor = text => [...String(text).matchAll(/\b(\d{1,2})[\s-]*(?:years?|yrs?|y)[\s-]*(?:old|\/?o)\b/gi)].some(m => Number(m[1]) < 18);
 
@@ -328,7 +350,7 @@ const ASIAN = NAMES.slice(0, 7);
 
 function randomName(s, rand = Math.random) {
   const pick = arr => arr[Math.floor(rand() * arr.length)];
-  const ethnicity = clean(s.ethnicity);
+  const ethnicity = chosen(s, "ethnicity");
   let pools = NAMES.filter(p => p.match.test(ethnicity));
   if (!pools.length && /\basian\b/i.test(ethnicity)) pools = [pick(ASIAN)];
   const english = Number(s.age) >= 35 ? ENGLISH.older : ENGLISH.younger;
@@ -347,10 +369,13 @@ function buildPersona(s) {
   const gene = s.cause === "gene";
 
   // Identity
-  const build = clean(s.build === "custom" ? s.buildText : s.build);
-  const looks = [build && `${build} build`, clean(s.hair) && `${clean(s.hair)} hair`, clean(s.eyes) && `${clean(s.eyes)} eyes`]
+  const build = chosen(s, "build"), eyes = chosen(s, "eyes");
+  const hair = [chosen(s, "hairStyle"), chosen(s, "hairColor")].filter(Boolean).join(" ");
+  // Custom text may already say "hair", "eyes" or "build", so the word is only added when missing.
+  const noun = (v, word) => v && (new RegExp(`\\b${word}\\b`, "i").test(v) ? v : `${v} ${word}`);
+  const looks = [noun(build, "build"), s.hairStyle === "bald" ? "bald" : noun(hair, "hair"), noun(eyes, "eyes")]
     .filter(Boolean).map((v, i) => i ? v : capital(v)).join(", ");
-  add([`${Number(s.age)} year old`, formatHeight(s.height, s.heightUnit), clean(s.ethnicity), "man."].filter(Boolean).join(" "), sentence(looks), sentence(s.features));
+  add([`${Number(s.age)} year old`, formatHeight(s.height, s.heightUnit), chosen(s, "ethnicity"),"man."].filter(Boolean).join(" "), sentence(looks), sentence(s.features));
 
   // Powers and cause
   add(
@@ -512,7 +537,7 @@ const store = {
 const say = (id, msg, bad = false) => { $(id).textContent = msg; $(id).classList.toggle("bad", bad); };
 
 const saved = store.get("draft") || {};
-let state = { ...DEFAULTS, ...saved.state };
+let state = { ...DEFAULTS, ...upgradeDraft(saved.state) };
 let edited = !!saved.edited;
 let previous = null;
 let job = null;
@@ -547,6 +572,7 @@ for (const [title, fields] of SECTIONS) {
     if (f.ph) el.placeholder = f.ph;
     el.id = "f-" + f.k;
     el.addEventListener("input", () => { state[f.k] = f.t === "check" ? el.checked : el.value; refresh(); });
+    if (f.t === "select") el.addEventListener("change", () => { if (el.value === "custom") controls[f.k + "Text"]?.el.focus(); });
     if (f.t === "check") {
       wrap.append(el, span);
       if (f.hint) { const s = document.createElement("small"); s.textContent = f.hint; wrap.append(s); }
@@ -566,7 +592,7 @@ function rollName() {
   const { name, matched } = randomName(state);
   state.name = controls.name.el.value = name;
   refresh();
-  if (!matched) say("nameNote", `There's no name list for "${clean(state.ethnicity)}", so this is an English name.`);
+  if (!matched) say("nameNote", `There's no name list for "${chosen(state, "ethnicity")}", so this is an English name.`);
 }
 // Remembers the last conversion, so switching back restores exactly what was typed.
 let lastHeight = null;
