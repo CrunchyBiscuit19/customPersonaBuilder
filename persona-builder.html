@@ -1,0 +1,742 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Persona Builder</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#f4f5f7, #15171b);
+  --panel: light-dark(#ffffff, #1e2127);
+  --line: light-dark(#d5d9e0, #353a44);
+  --text: light-dark(#1b1e24, #e8eaee);
+  --muted: light-dark(#5b6372, #a0a8b6);
+  --accent: light-dark(#285ea8, #82b1f5);
+  --on-accent: light-dark(#ffffff, #10141b);
+  --bad: light-dark(#b3261e, #ff9b92);
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 "Segoe UI", system-ui, sans-serif; }
+header { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; justify-content: space-between; padding: 14px 24px; border-bottom: 1px solid var(--line); background: var(--panel); }
+h1 { font-size: 19px; margin: 0; }
+h2 { font-size: 15px; margin: 0 0 12px; }
+main { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 20px; padding: 20px 24px; max-width: 1400px; margin: 0 auto; align-items: start; }
+section { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 16px 18px; margin-bottom: 16px; }
+#right { position: sticky; top: 20px; }
+.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 16px; }
+.f { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.f.wide, .f.check { grid-column: 1 / -1; }
+.with-extra { display: flex; gap: 8px; }
+.with-extra input { flex: 1; min-width: 0; }
+.seg { display: flex; }
+.seg button { padding: 7px 11px; }
+.seg button:first-child { border-radius: 6px 0 0 6px; border-right: 0; }
+.seg button:last-child { border-radius: 0 6px 6px 0; }
+.seg button[aria-pressed=true] { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+.f.check { flex-direction: row; gap: 9px; align-items: baseline; }
+.f.sub { margin-left: 25px; }
+.f > span, .lab { font-size: 13px; color: var(--muted); }
+.f.check > span { font-size: 15px; color: var(--text); }
+.f.check small { color: var(--muted); }
+[hidden] { display: none !important; }
+input, select, textarea, button { font: inherit; color: inherit; }
+input:not([type=checkbox]):not([type=radio]), select, textarea { width: 100%; padding: 7px 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); }
+input[type=checkbox], input[type=radio] { accent-color: var(--accent); }
+textarea { resize: vertical; display: block; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+button { padding: 7px 14px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); cursor: pointer; white-space: nowrap; }
+button:hover:not(:disabled) { border-color: var(--accent); }
+button.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+button:disabled { opacity: .5; cursor: default; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
+.row label { display: flex; gap: 7px; align-items: baseline; }
+#preset { width: auto; }
+#out { min-height: 46vh; line-height: 1.55; }
+#count { margin-left: auto; font-size: 13px; color: var(--muted); }
+#editedBar { margin: 0 0 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; font-size: 13px; }
+.status { min-height: 1.4em; margin: 8px 0 0; font-size: 13px; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
+.status.bad { color: var(--bad); }
+details { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 12px; }
+summary { cursor: pointer; margin-bottom: 10px; }
+.hint { font-size: 13px; color: var(--muted); margin: 6px 0 0; }
+@media (max-width: 860px) { main { grid-template-columns: minmax(0, 1fr); padding: 14px; } #right { position: static; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Persona Builder</h1>
+  <label class="row" style="margin:0"><span class="lab">Start from</span><select id="preset"></select></label>
+</header>
+<main>
+  <div>
+    <div id="form"></div>
+    <section>
+      <h2>Custom notes, written up by a language model</h2>
+      <textarea id="notes" rows="5" aria-label="Custom notes" placeholder="Anything the options above don't cover, in rough words. For example: he runs a gym and only the regulars know what he can do."></textarea>
+      <div class="row">
+        <label><input type="radio" name="mode" value="add" checked> Add as a new section</label>
+        <label><input type="radio" name="mode" value="weave"> Rewrite the whole persona to fit it in</label>
+      </div>
+      <div class="row">
+        <button id="run" class="primary">Process notes</button>
+        <button id="cancel" hidden>Cancel</button>
+      </div>
+      <p id="llmStatus" class="status" role="status"></p>
+      <details id="conn">
+        <summary>Model and API key</summary>
+        <div class="grid">
+          <label class="f"><span>Provider</span><select id="provider"></select></label>
+          <label class="f" id="baseWrap"><span>Base URL</span><input id="base" placeholder="http://localhost:11434/v1" spellcheck="false"></label>
+          <label class="f wide"><span>API key</span><input id="key" type="password" autocomplete="off" spellcheck="false"></label>
+          <label class="f wide"><span>Model</span><input id="model" list="models" spellcheck="false" placeholder="Type a model ID, or load the list"><datalist id="models"></datalist></label>
+        </div>
+        <div class="row">
+          <button id="load">Load model list</button>
+          <label><input type="checkbox" id="remember"> Remember key on this computer</label>
+        </div>
+        <p class="hint">The key goes only to the provider you pick. Unless you tick Remember, it is forgotten when you close the page. Remembered keys are stored unencrypted in this browser.</p>
+        <p class="hint" id="provHint"></p>
+      </details>
+    </section>
+  </div>
+  <div id="right">
+    <section>
+      <h2>Persona text</h2>
+      <div id="editedBar" hidden>This text has edits, so changing options no longer updates it. <button id="rebuild">Rebuild from options</button></div>
+      <textarea id="out" aria-label="Persona text" spellcheck="false"></textarea>
+      <div class="row">
+        <button id="copy" class="primary">Copy</button>
+        <button id="save">Save as .txt</button>
+        <button id="undo" disabled>Undo last replace</button>
+        <span id="count"></span>
+      </div>
+      <p id="outStatus" class="status" role="status"></p>
+    </section>
+  </div>
+</main>
+
+<script id="core">
+"use strict";
+// ---------- Defaults: the traits every existing persona shares ----------
+const DEFAULTS = {
+  name: "", age: 25, height: "", heightUnit: "imperial", ethnicity: "", build: "", buildText: "", hair: "", eyes: "", features: "",
+  powers: false, powersText: "super-strength and invincibility",
+  hyper: true, cause: "none", causeText: "", causeSecret: true, geneSubjugation: true,
+  length: "9", girth: "very girthy",
+  texture: true, delicious: true, virile: false, pheromones: true,
+  trigger: "Consumption or reception",
+  enhance: true, boobs: true, ass: true, hips: true,
+  strength: true, muscles: true, duration: "none", durationText: "24 to 36 hours",
+  lactation: false, impossible: true,
+  control: false, method: "semen", methodText: "", resist: "eventually", keepSelf: true,
+  demon: "Galon", formTime: "a few hours to 3 days", noAttack: true, nonMalicious: true, contraception: true, pleasure: true,
+  feral: false, feralAct: "force",
+  touch: false, touchIndirect: true
+};
+
+// ---------- Presets: each existing file, as differences from the defaults ----------
+const GENE = { height: "5'8", ethnicity: "Chinese", cause: "gene", trigger: "Ingestion", muscles: false, duration: "temporary", lactation: true };
+const PRESETS = {
+  "Common core (shared by all)": {},
+  "Daniel Lim": { ...GENE, name: "Daniel Lim", age: 18 },
+  "Daniel Sim": { ...GENE, name: "Daniel Sim", age: 24, control: true, method: "sigil", keepSelf: false },
+  "Eugene Lim": { name: "Eugene Lim", age: 40, height: "5'8", ethnicity: "Chinese", powers: true, cause: "superpower", lactation: true, control: true },
+  "Peter Fisher": { name: "Peter Fisher", age: 25, virile: true, control: true, feral: true },
+  "Ryan Holt": { name: "Ryan Holt", age: 25, trigger: "Consumption", touch: true }
+};
+
+// ---------- Form layout ----------
+const usesSigil = s => s.control && (s.method === "sigil" || s.method === "both");
+const SECTIONS = [
+  ["Who he is", [
+    { k: "name", t: "text", label: "Name (used for the file name)", extra: "name", wide: true },
+    { k: "age", t: "number", label: "Age (18 or older)", min: 18 },
+    { k: "ethnicity", t: "text", label: "Ethnicity", ph: "Chinese" },
+    { k: "height", t: "text", label: "Height", ph: "5'8", extra: "unit" },
+    { k: "build", t: "select", label: "Build", opts: [["", "Not mentioned"], "Slim", "Lean", "Average", "Athletic", "Muscular", "Stocky", "Heavyset", ["custom", "Custom…"]] },
+    { k: "buildText", t: "text", label: "Custom build", when: s => s.build === "custom" },
+    { k: "hair", t: "text", label: "Hair", ph: "short black" },
+    { k: "eyes", t: "text", label: "Eyes", ph: "dark brown" },
+    { k: "features", t: "text", label: "Other physical features", ph: "Scar across the left eyebrow", wide: true },
+    { k: "powers", t: "check", label: "Has publicly known superpowers" },
+    { k: "powersText", t: "text", label: "Which powers", sub: true, wide: true, when: s => s.powers }
+  ]],
+  ["His body", [
+    { k: "hyper", t: "check", label: "Hyperspermia", hint: "overproduction that enlarges him" },
+    { k: "cause", t: "select", label: "Cause of his hyperspermia and semen effects", wide: true, opts: [["none", "Not explained"], ["gene", "Medical condition from an evolutionary gene"], ["superpower", "Superpower"], ["custom", "Custom…"]] },
+    { k: "causeText", t: "text", label: "Custom cause", ph: "a failed lab experiment", wide: true, sub: true, when: s => s.cause === "custom" },
+    { k: "causeSecret", t: "check", label: "He is the only one who knows", sub: true, when: s => s.cause === "superpower" },
+    { k: "geneSubjugation", t: "check", label: "Describe the gene's purpose as attraction and subjugation", sub: true, when: s => s.cause === "gene" },
+    { k: "length", t: "text", label: "Length (inches)" },
+    { k: "girth", t: "select", label: "Girth", opts: [["", "Not mentioned"], ["average girth", "Average"], ["girthy", "Girthy"], ["very girthy", "Very girthy"], ["extremely girthy", "Extremely girthy"]] },
+    { k: "texture", t: "check", label: "Semen is thicker, warmer and stickier" },
+    { k: "delicious", t: "check", label: "Women find it delicious" },
+    { k: "virile", t: "check", label: "Extremely virile", hint: "twins or more" },
+    { k: "pheromones", t: "check", label: "Passively releases an arousing scent" }
+  ]],
+  ["Effects on women", [
+    { k: "enhance", t: "check", label: "Enhances feminine features" },
+    { k: "boobs", t: "check", label: "Larger boobs", sub: true, when: s => s.enhance },
+    { k: "ass", t: "check", label: "Larger ass", sub: true, when: s => s.enhance },
+    { k: "hips", t: "check", label: "Wider hips", sub: true, when: s => s.enhance },
+    { k: "strength", t: "check", label: "Increases physical power" },
+    { k: "muscles", t: "check", label: "Muscles grow too", sub: true, when: s => s.strength },
+    { k: "duration", t: "select", label: "How long the power lasts", sub: true, when: s => s.strength, opts: [["none", "Not mentioned"], ["temporary", "Temporary"], ["permanent", "Permanent"]] },
+    { k: "durationText", t: "text", label: "For the next…", when: s => s.strength && s.duration === "temporary" },
+    { k: "trigger", t: "select", label: "What triggers these changes", wide: true, when: s => s.enhance || s.strength, opts: ["Ingestion", "Consumption", "Consumption or reception", ["Any contact with his skin", "Any contact with their skin"]] },
+    { k: "lactation", t: "check", label: "Causes heavy lactation" },
+    { k: "impossible", t: "check", label: "In physically impossible volumes", sub: true, when: s => s.lactation }
+  ]],
+  ["Control", [
+    { k: "control", t: "check", label: "Takes control of women" },
+    { k: "method", t: "select", label: "How", sub: true, wide: true, when: s => s.control, opts: [["semen", "His semen makes them obedient"], ["sigil", "A sigil cast on the womb"], ["both", "Both"], ["custom", "Custom…"]] },
+    { k: "methodText", t: "text", label: "Custom method", ph: "his voice", sub: true, wide: true, when: s => s.control && s.method === "custom" },
+    { k: "resist", t: "select", label: "Can they resist? (semen or custom method)", sub: true, wide: true, when: s => s.control && s.method !== "sigil", opts: [["eventually", "Only the strong-willed, and they give in eventually"], ["strong", "The strong-willed can resist for good"], ["never", "No one can resist"], ["", "Not mentioned"]] },
+    { k: "keepSelf", t: "check", label: "They keep their personalities", sub: true, when: s => s.control },
+    { k: "demon", t: "text", label: "Reincarnated demon", sub: true, when: usesSigil },
+    { k: "formTime", t: "text", label: "Sigil takes this long to form", when: usesSigil },
+    { k: "noAttack", t: "check", label: "Sigil stops them attacking him", sub: true, when: usesSigil },
+    { k: "nonMalicious", t: "check", label: "Orders are followed in a non-malicious way", sub: true, when: usesSigil },
+    { k: "contraception", t: "check", label: "Sigil prevents unwanted pregnancies", sub: true, when: usesSigil },
+    { k: "pleasure", t: "check", label: "Sigil enhances his pleasure", sub: true, when: usesSigil }
+  ]],
+  ["Extra abilities and drawbacks", [
+    { k: "touch", t: "check", label: "Orgasmic touch" },
+    { k: "touchIndirect", t: "check", label: "Contact through clothing arouses too", sub: true, when: s => s.touch },
+    { k: "feral", t: "check", label: "Turns feral if he goes too long without release" },
+    { k: "feralAct", t: "select", label: "While feral", sub: true, wide: true, when: s => s.feral, opts: [["force", "Forces himself on the nearest attractive woman"], ["willing", "Seeks out the nearest willing woman"], ["", "Not mentioned"]] }
+  ]]
+];
+
+// ---------- Text generation ----------
+const clean = v => String(v ?? "").trim().replace(/\s+/g, " ");
+const sentence = v => { v = clean(v); return v && (/[.!?]$/.test(v) ? v : v + "."); };
+const capital = v => v.charAt(0).toUpperCase() + v.slice(1);
+const ageOk = s => Number.isInteger(Number(s.age)) && Number(s.age) >= 18;
+const mentionsMinor = text => [...String(text).matchAll(/\b(\d{1,2})[\s-]*(?:years?|yrs?|y)[\s-]*(?:old|\/?o)\b/gi)].some(m => Number(m[1]) < 18);
+
+// ---------- Height ----------
+// Returns centimetres or total inches, or null if the text isn't a height in that unit.
+function parseHeight(text, unit) {
+  const v = clean(text).toLowerCase().replace(/[’‘′]/g, "'").replace(/[”“″]/g, '"');
+  let m;
+  if (unit === "metric") {
+    if ((m = v.match(/^(\d{2,3}(?:\.\d+)?) ?(?:cm)?$/))) return Number(m[1]);
+    if ((m = v.match(/^([12]\.\d+) ?m?$/))) return Number(m[1]) * 100;
+    return null;
+  }
+  m = v.match(/^(\d) ?(?:'|ft\.?|feet|foot|-| ) ?(?:(\d{1,2}) ?(?:"|''|in\.?|inch|inches)?)?$/);
+  return m && Number(m[2] || 0) < 12 ? Number(m[1]) * 12 + Number(m[2] || 0) : null;
+}
+const feet = inches => `${Math.floor(inches / 12)}'${inches % 12}`;
+function convertHeight(text, from, to) {
+  const n = parseHeight(text, from);
+  if (n === null) return null;
+  if (from === to) return clean(text);
+  return to === "metric" ? String(Math.round(n * 2.54)) : feet(Math.round(n / 2.54));
+}
+function formatHeight(text, unit) {
+  const n = parseHeight(text, unit);
+  return n === null ? clean(text) : unit === "metric" ? `${Math.round(n)} cm` : feet(n);
+}
+
+// ---------- Random names, matched to ethnicity and age ----------
+const list = text => text.split(" ");
+const ENGLISH = {
+  younger: list("Aaron Adam Aidan Alex Austin Ben Blake Brandon Caleb Cameron Connor Daniel Dylan Eli Ethan Evan Gavin Hunter Ian Isaac Jack Jacob Jason Jordan Josh Justin Kyle Liam Logan Lucas Marcus Mason Nathan Noah Owen Ryan Sean Tyler Wesley Zach"),
+  older: list("Alan Andrew Anthony Barry Brian Calvin Charles Craig Dennis Derek Douglas Edward Eric Eugene Frank Gary George Glenn Gordon Graham Gregory Harold Howard Jeffrey Keith Kenneth Lawrence Leonard Mark Martin Paul Peter Philip Raymond Richard Robert Russell Stephen Victor Vincent"),
+  family: list("Adams Baker Bennett Brooks Carter Clarke Cole Cooper Dawson Ellis Fisher Foster Grant Hayes Holt Hughes Kerr Lawson Marsh Mason Miller Morgan Murray Palmer Parker Pearce Porter Reed Shaw Spencer Stone Sutton Turner Walsh Ward Webb Wells Whitaker Wright Young")
+};
+// "english" is how often someone from that group gets an English first name instead of one from the list.
+const NAMES = [
+  { match: /\b(chinese|taiwanese|hong ?kong(er|ese)?|cantonese|hokkien|teochew|hakka|singaporean)\b/i, english: 0.7,
+    given: list("Boyang Haoran Jianhong Jiawei Junjie Kaiwen Weijie Weiming Xiang Yichen Zhihao Zixuan"),
+    family: list("Chan Chen Cheng Chew Chong Chua Goh Ho Huang Koh Lau Lee Leong Li Lim Lin Liu Ng Ong Sim Tan Tay Teo Wang Wong Wu Yang Yeo Zhang Zhao") },
+  { match: /\bkorean\b/i, english: 0.35,
+    given: list("Dohyun Donghyun Hyunwoo Jaehyun Jihoon Jiho Joonho Junseo Minho Minjae Sangwoo Seungmin Sungmin Taeyang Woojin Youngho"),
+    family: list("Ahn Bae Cho Choi Han Hong Hwang Jang Jeong Kang Kim Kwon Lee Lim Oh Park Seo Shin Song Yoon") },
+  { match: /\bjapanese\b/i, english: 0.1,
+    given: list("Akira Daichi Daiki Haruto Hayato Hiroshi Kaito Kazuki Kenji Kenta Makoto Naoki Ren Riku Ryota Shota Sota Takumi Yuki Yuto"),
+    family: list("Abe Endo Fujita Hayashi Inoue Ishikawa Ito Kato Kimura Kobayashi Matsumoto Mori Nakamura Ogawa Saito Sasaki Sato Shimizu Suzuki Takahashi Tanaka Watanabe Yamada Yamamoto Yoshida") },
+  { match: /\bvietnamese\b/i, english: 0.35,
+    given: list("Anh Bao Dat Duc Dung Hieu Hoang Huy Khanh Khoa Long Minh Nam Phuc Quang Tam Thanh Tuan Viet Vinh"),
+    family: list("Bui Dang Dinh Do Duong Hoang Huynh Le Luong Ly Ngo Nguyen Pham Phan Tran Truong Vo Vu") },
+  { match: /\b(filipino|pinoy)\b/i, english: 0.4,
+    given: list("Angelo Carlo Christian Emilio Enrico Gabriel Jericho Joaquin Jose Marco Miguel Paolo Rafael Ramon Renato Rodel"),
+    family: list("Aquino Bautista Castillo Cruz Dizon Garcia Manalo Mendoza Mercado Navarro Ocampo Pascual Ramos Reyes Salazar Santiago Santos Soriano Valdez Villanueva") },
+  { match: /\b(malay|malaysian|indonesian|javanese)\b/i, english: 0,
+    given: list("Adi Aiman Amir Arif Azlan Budi Danial Farhan Faisal Hafiz Haziq Irfan Iskandar Rizal Syafiq Zulkifli"),
+    family: list("Abdullah Ahmad Aziz Hakim Halim Hamid Hassan Ibrahim Ismail Kamal Osman Rahman Rashid Salleh Santoso Wijaya Yusof Zainal") },
+  { match: /\bthai\b/i, english: 0,
+    given: list("Anan Arthit Chai Kittisak Krit Nattapong Niran Pakorn Phuwin Prasert Somchai Sunan Tanawat Thanakorn Wichai"),
+    family: list("Boonmee Chaiyasit Jaidee Kittikul Phongsri Rattanakul Saetang Srisai Suwan Thongchai Wongsa Wongsakul") },
+  { match: /(?<!american )\bindian\b|\b(south asian|punjabi|tamil|bengali|gujarati|sri lankan|nepali|nepalese)\b/i, english: 0,
+    given: list("Aditya Ajay Amit Anand Arjun Ashwin Deepak Dev Karan Kiran Manish Nikhil Pranav Rahul Raj Rajesh Rohan Sanjay Suresh Varun Vikram Vivek"),
+    family: list("Bhatt Chopra Das Desai Gupta Iyer Joshi Kapoor Khanna Kumar Malhotra Mehta Menon Nair Patel Pillai Rao Reddy Shah Sharma Singh Verma") },
+  { match: /\b(pakistani|arab|arabic|arabian|middle eastern|egyptian|lebanese|syrian|iraqi|jordanian|saudi|emirati|moroccan)\b/i, english: 0,
+    given: list("Adel Ahmed Ali Amir Bilal Fadi Faris Hamza Hassan Ibrahim Karim Khalid Mahmoud Nabil Omar Rami Samir Tariq Yusuf Zaid"),
+    family: list("Abbas Aziz Darwish Farouk Haddad Hamdan Hussein Khalil Khan Khoury Malik Mansour Mustafa Nasser Qureshi Rahman Saleh Sayegh Shaheen Zaman") },
+  { match: /\b(persian|iranian)\b/i, english: 0,
+    given: list("Amir Arash Babak Behrouz Cyrus Dariush Farhad Kamran Kaveh Kian Navid Omid Ramin Reza Shahin Siavash"),
+    family: list("Ahmadi Bahrami Ebrahimi Farahani Hosseini Jafari Karimi Mohammadi Moradi Rahimi Rostami Sadeghi Shirazi Tehrani") },
+  { match: /\bturkish\b/i, english: 0,
+    given: list("Ahmet Baris Burak Can Cem Deniz Emre Hakan Kaan Kerem Mehmet Murat Onur Serkan Volkan Yusuf"),
+    family: list("Arslan Aydin Celik Demir Dogan Kaya Kilic Koc Kurt Ozdemir Ozturk Sahin Yildirim Yildiz Yilmaz") },
+  { match: /\b(african[- ]american|black)\b/i, english: 0.5,
+    given: list("Andre Darius Darnell Dante Deshawn Isaiah Jalen Jamal Kendrick Lamar Malik Marcus Maurice Terrence Trevon Tyrone Xavier"),
+    family: list("Banks Booker Brown Coleman Davis Franklin Freeman Gaines Harris Jackson Jefferson Johnson Jones Robinson Simmons Washington Williams Wilson") },
+  { match: /\bafrican\b(?![- ]american)|\b(nigerian|ghanaian|kenyan)\b/i, english: 0.25,
+    given: list("Ayodele Chidi Chinedu Emeka Femi Ikenna Jabari Kofi Kwame Kwesi Obinna Olumide Segun Tunde Uche Yaw"),
+    family: list("Abiola Adebayo Adeyemi Agyeman Asante Balogun Boateng Eze Kamau Mensah Mwangi Nwosu Obi Ochieng Okafor Okeke Okoro Osei Owusu") },
+  { match: /\b(hispanic|latino|latin american|mexican|spanish|colombian|cuban|puerto rican|dominican|argentin(e|ian)|chilean|peruvian|venezuelan)\b/i, english: 0,
+    given: list("Alejandro Andres Antonio Carlos Diego Eduardo Emilio Felipe Fernando Hector Javier Jorge Juan Luis Manuel Mateo Miguel Pablo Rafael Ricardo Santiago Sergio"),
+    family: list("Alvarez Castillo Castro Cruz Delgado Diaz Fernandez Flores Garcia Gomez Gonzalez Gutierrez Hernandez Lopez Martinez Morales Navarro Ortiz Ramirez Reyes Rivera Rojas Romero Ruiz Torres Vargas Vega") },
+  { match: /\b(brazilian|portuguese)\b/i, english: 0,
+    given: list("Andre Bruno Caio Diogo Eduardo Felipe Gustavo Henrique Joao Leandro Lucas Marcelo Mateus Paulo Rafael Rodrigo Thiago Vitor"),
+    family: list("Almeida Alves Barbosa Cardoso Carvalho Costa Ferreira Gomes Lima Martins Oliveira Pereira Ribeiro Rocha Santos Silva Sousa Teixeira") },
+  { match: /\bitalian\b/i, english: 0,
+    given: list("Alessandro Antonio Davide Enzo Fabio Francesco Giovanni Leonardo Lorenzo Luca Marco Matteo Nico Paolo Pietro Riccardo Stefano Vincenzo"),
+    family: list("Bianchi Bruno Caruso Colombo Conti Costa DeLuca Esposito Ferrari Gallo Greco Lombardi Mancini Marino Moretti Ricci Rinaldi Romano Russo") },
+  { match: /\bfrench\b/i, english: 0,
+    given: list("Adrien Alain Antoine Baptiste Bastien Clement Etienne Florian Gabriel Henri Hugo Jules Julien Laurent Lucien Mathieu Olivier Pascal Remy Thierry"),
+    family: list("Bernard Blanc Bonnet Chevalier Dubois Dupont Durand Fontaine Fournier Garnier Girard Lambert Laurent Leroy Marchand Mercier Moreau Rousseau") },
+  { match: /\b(german|austrian|swiss)\b/i, english: 0,
+    given: list("Andreas Bernd Dieter Emil Felix Florian Jan Jonas Karl Klaus Leon Lukas Markus Matthias Maximilian Moritz Niklas Stefan Tobias Wolfgang"),
+    family: list("Bauer Becker Braun Fischer Hartmann Hoffmann Huber Keller Klein Koch Krause Lang Meyer Neumann Richter Schmidt Schneider Vogel Wagner Weber Wolf") },
+  { match: /\b(scandinavian|nordic|swedish|norwegian|danish|icelandic)\b/i, english: 0,
+    given: list("Anders Axel Bjorn Elias Emil Erik Filip Gustav Henrik Jens Johan Kristian Lars Magnus Mikkel Nils Oskar Sven Viktor"),
+    family: list("Andersen Berg Bergstrom Dahl Eriksson Hansen Holm Johansson Karlsson Larsen Lindberg Lindqvist Lund Nilsson Nystrom Olsen Strand Svensson") },
+  { match: /\b(russian|ukrainian|slavic|eastern european|belarusian|bulgarian|serbian)\b/i, english: 0,
+    given: list("Alexei Anton Boris Dmitri Igor Ivan Kirill Konstantin Leonid Maxim Mikhail Nikita Nikolai Oleg Pavel Roman Sergei Viktor Vladislav Yuri"),
+    family: list("Antonov Bondarenko Fedorov Ivanov Kovalenko Kozlov Kuznetsov Lebedev Markov Morozov Novikov Orlov Pavlov Petrov Popov Sokolov Volkov Zaitsev") },
+  { match: /\bpolish\b/i, english: 0,
+    given: list("Adam Bartosz Dawid Filip Jakub Jan Kacper Karol Krzysztof Lukasz Marcin Mateusz Michal Pawel Piotr Tomasz Wojciech"),
+    family: list("Dabrowski Grabowski Jankowski Kaminski Kowalski Kozlowski Krawczyk Lewandowski Mazur Nowak Pawlak Wisniewski Wojcik Zielinski") },
+  { match: /\bgreek\b/i, english: 0,
+    given: list("Alexandros Andreas Christos Dimitri Elias Giorgos Kostas Leonidas Nikos Panos Petros Spiros Stavros Stefanos Theo Yannis"),
+    family: list("Alexiou Angelopoulos Dimitriou Economou Georgiou Ioannou Karras Kostas Makris Nikolaidis Pappas Papadakis Stavrou Vlahos") },
+  { match: /\bjewish\b|\bisraeli\b/i, english: 0.3,
+    given: list("Aaron Adam Asher Avi Benjamin David Eitan Eli Ezra Gideon Isaac Jonah Joshua Levi Nathan Noam Reuben Samuel Simon Yoav"),
+    family: list("Adler Bergman Cohen Feldman Friedman Goldberg Goldstein Kaplan Katz Klein Levin Levy Mizrahi Peretz Rosen Rosenberg Shapiro Weiss") },
+  { match: /\b(irish|scottish|celtic)\b/i, english: 0.2,
+    given: list("Aidan Brendan Callum Ciaran Colin Conor Declan Duncan Eoin Ewan Finn Hamish Kieran Lachlan Liam Malcolm Niall Patrick Rory Seamus"),
+    family: list("Boyle Brennan Burke Byrne Callaghan Campbell Doyle Duffy Fraser Gallagher Kelly Kennedy Lynch MacDonald MacLeod McCarthy Murphy Nolan O'Brien O'Connor Quinn Ryan Sinclair Stewart Sullivan") }
+];
+const ENGLISH_GROUPS = /\b(white|caucasian|american|british|english|welsh|canadian|australian|new zealander|european)\b/i;
+const ASIAN = NAMES.slice(0, 7);
+
+function randomName(s, rand = Math.random) {
+  const pick = arr => arr[Math.floor(rand() * arr.length)];
+  const ethnicity = clean(s.ethnicity);
+  let pools = NAMES.filter(p => p.match.test(ethnicity));
+  if (!pools.length && /\basian\b/i.test(ethnicity)) pools = [pick(ASIAN)];
+  const english = Number(s.age) >= 35 ? ENGLISH.older : ENGLISH.younger;
+  // With a mixed background, the first and last name may come from different sides.
+  const a = pools.length && pick(pools), b = pools.length && pick(pools);
+  let name = "";
+  for (let i = 0; i < 20 && (!name || name === clean(s.name)); i++) {
+    name = `${pick(a && rand() >= a.english ? a.given : english)} ${pick(b ? b.family : ENGLISH.family)}`;
+  }
+  return { name, matched: !ethnicity || !!pools.length || ENGLISH_GROUPS.test(ethnicity) };
+}
+
+function buildPersona(s) {
+  const paras = [];
+  const add = (...parts) => { const p = parts.filter(Boolean).join(" "); if (p) paras.push(p); };
+  const gene = s.cause === "gene";
+
+  // Identity
+  const build = clean(s.build === "custom" ? s.buildText : s.build);
+  const looks = [build && `${build} build`, clean(s.hair) && `${clean(s.hair)} hair`, clean(s.eyes) && `${clean(s.eyes)} eyes`]
+    .filter(Boolean).map((v, i) => i ? v : capital(v)).join(", ");
+  add([`${Number(s.age)} year old`, formatHeight(s.height, s.heightUnit), clean(s.ethnicity), "man."].filter(Boolean).join(" "), sentence(looks), sentence(s.features));
+
+  // Powers and cause
+  add(
+    s.powers && clean(s.powersText) && sentence(`Has obvious superpowers of ${clean(s.powersText)}`),
+    s.cause === "superpower" && (s.causeSecret
+      ? "Has a hidden superpower in his semen which is not known to anyone but him."
+      : "Has a superpower in his semen, which is publicly known."),
+    s.cause === "custom" && clean(s.causeText) && sentence(`${s.hyper ? "His hyperspermia" : "The unusual nature of his semen"} is caused by ${clean(s.causeText)}`)
+  );
+
+  // Body
+  const len = clean(s.length);
+  const size = len ? sentence([`${len} inches of cock`, s.girth].filter(Boolean).join(", ")) : s.girth && sentence(`${capital(s.girth)} cock`);
+  add(
+    s.hyper && (gene
+      ? "Has a particularly severe case of hyperspermia. Heightens the rate at which semen is produced by the testicles."
+      : "The rate at which his semen is produced by the testicles is abnormally high."),
+    s.hyper && "Side effect of enlarging the balls and cock to facilitate semen production and the rate at which it can be expelled.",
+    size
+  );
+
+  // Attraction
+  if (gene) {
+    add(
+      `${s.hyper ? "It is" : "Carries"} the remnant of an evolutionary gene that allows ${s.hyper ? "the victim's" : "his"} manhood to serve as the ultimate weapon in female attraction${s.geneSubjugation ? " and subjugation" : ""}.`,
+      s.pheromones && "This gene causes the manhood to passively release pheromones and scent to heighten female arousal and increase their desire for sexual intercourse."
+    );
+  }
+  add(
+    s.texture && (gene ? "The gene alters the semen to be far thicker, warmer, and stickier compared to other men." : "Semen is thicker, warmer, and stickier compared to other men."),
+    s.virile && "Extremely virile, most women impregnated by him will carry at least twins.",
+    s.delicious && (s.texture ? "Women who ingest it find it to be delicious." : "Women who ingest his semen find it to be delicious.")
+  );
+  if (!gene && s.pheromones) add("Passively releases a scent to heighten female arousal and attract the sexual attention of women.");
+
+  // Physical effects
+  const larger = [s.boobs && "boobs", s.ass && "ass"].filter(Boolean);
+  const changes = [larger.length && `noticeably larger ${larger.join(" and ")}`, s.hips && "wider hips"].filter(Boolean)
+    .join(larger.length === 2 ? ", and " : " and ");
+  const lasts = s.duration === "permanent" ? " permanently" : s.duration === "temporary" ? ` for ${clean(s.durationText) ? "the next " + clean(s.durationText) : "a limited time"}` : "";
+  const effects = [
+    s.enhance && `enhances the feminine features of affected women${changes ? ` (${changes})` : ""}`,
+    s.strength && `increases ${s.enhance ? "their" : "affected women's"} ${s.muscles ? "muscles and " : ""}physical power${lasts}`
+  ].filter(Boolean);
+  const subject = s.trigger === "Any contact with his skin" ? "Any contact between the semen and a woman's skin" : `${s.trigger} of the semen`;
+  if (effects.length) add(`${subject} ${effects.join(" and ")}.`);
+  if (s.lactation) add(
+    `${effects.length ? "These women" : "Women who ingest his semen"} will start to lactate milk in great volumes regardless of their pregnancy status.`,
+    s.impossible && "The volume of milk lactated is physically impossible to produce given the amount of food normally consumed."
+  );
+
+  // Control
+  if (s.control) {
+    const master = s.keepSelf && "Women keep their personalities but see him as their unquestioned master.";
+    const sigil = usesSigil(s);
+    if (s.method !== "sigil") {
+      const custom = s.method === "custom";
+      const how = custom ? capital(clean(s.methodText) || "an ability of his") : "The semen";
+      add(
+        custom ? `${how} makes women subservient and obedient to him.` : `${how} ${effects.length || s.lactation ? "also " : ""}makes the women subservient and obedient to him.`,
+        s.resist === "eventually" && `${custom ? "How quickly it works varies" : "Dosage required and potency vary"}, but only the most strong-willed can resist, and even they eventually give in.`,
+        s.resist === "strong" && "Only the most strong-willed can resist.",
+        s.resist === "never" && "No one can resist it.",
+        !sigil && master
+      );
+    }
+    if (sigil) {
+      const demon = clean(s.demon), first = clean(s.name).split(" ")[0] || "he", time = clean(s.formTime);
+      add(
+        demon
+          ? `Reincarnation of the ancient demon ${demon}, thought to be a fictional creature in the mythology of an ancient civilization. ${demon} was described as being able to cast a unique sigil onto the womb of any woman to subjugate them. As such, ${first} can do the same to any woman he has sex with.`
+          : "Able to cast a unique sigil onto the womb of any woman he has sex with to subjugate them.",
+        time && `The amount of time it takes for the sigil to fully form varies from ${time}, but faint traces can be seen almost immediately.`
+      );
+      const perks = [s.contraception && "prevents unwanted pregnancies", s.pleasure && "enhances sexual pleasure received by him"].filter(Boolean);
+      add(
+        `This sigil ${s.noAttack ? "prevents them from attacking him, directly or otherwise, and " : ""}forces them to comply with his orders${s.nonMalicious ? " in a non-malicious manner" : ""}, including requests for sex.`,
+        perks.length && `It also ${perks.join(" and ")}.`,
+        master
+      );
+    }
+  }
+
+  // Extras
+  if (s.touch) add(
+    "One touch of his against a woman's skin, even a light graze, can instantly make her cum.",
+    s.touchIndirect && "Even non-skin contact can drive her arousal levels up uncomfortably."
+  );
+  if (s.feral) add(
+    "Becomes feral and gains massively increased strength if semen is not expelled frequently enough.",
+    s.feralAct === "force" && "Will rape the nearest woman attractive enough to him.",
+    s.feralAct === "willing" && "Will urgently seek out the nearest willing woman attractive enough to him."
+  );
+  return paras.join("\n\n");
+}
+
+// ---------- Language model ----------
+const PROVIDERS = {
+  openrouter: { label: "OpenRouter", base: "https://openrouter.ai/api/v1", model: "", hint: "Offers many models with different content rules." },
+  anthropic: { label: "Anthropic (Claude)", base: "https://api.anthropic.com/v1", model: "claude-opus-5-5", hint: "May decline explicit notes." },
+  openai: { label: "OpenAI", base: "https://api.openai.com/v1", model: "", hint: "May decline explicit notes." },
+  custom: { label: "Local or other (OpenAI-compatible)", base: "", model: "", hint: "Works with Ollama, LM Studio, KoboldCpp and similar. The server must allow browser requests (CORS). The key can be blank if the server doesn't need one." }
+};
+
+function buildPrompt(persona, notes, mode) {
+  const system = [
+    "You edit character persona sheets for fictional adult roleplay. The persona describes the user's own character.",
+    "Every character is an adult aged 18 or older. Never add or imply anyone younger.",
+    "Match the existing sheet: terse third-person statements in plain paragraphs, with no headings, bullet points or markdown.",
+    "The notes may be rough. Turn them into clear statements a roleplay model can follow, and do not invent facts the notes do not contain. Where the notes contradict the persona, the notes win.",
+    mode === "weave"
+      ? "Return the complete rewritten persona. Work the notes in where they belong and keep every existing detail the notes do not change."
+      : "Return only the new paragraph or paragraphs to append after the existing persona. Do not repeat what it already says.",
+    "Put the result between <result> and </result> tags."
+  ].join("\n");
+  return { system, user: `<persona>\n${persona}\n</persona>\n\n<notes>\n${notes}\n</notes>` };
+}
+
+function buildRequest(kind, { base, key, model }, prompt) {
+  const root = base.trim().replace(/\/+$/, "");
+  if (kind === "anthropic") {
+    const headers = { "x-api-key": key, "anthropic-version": "2026-10-21", "anthropic-dangerous-direct-browser-access": "true" };
+    return prompt
+      ? { url: `${root}/messages`, init: { method: "POST", headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify({ model, max_tokens: 16000, system: prompt.system, messages: [{ role: "user", content: prompt.user }] }) } }
+      : { url: `${root}/models?limit=1000`, init: { headers } };
+  }
+  const headers = key ? { authorization: `Bearer ${key}` } : {};
+  return prompt
+    ? { url: `${root}/chat/completions`, init: { method: "POST", headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify({ model, messages: [{ role: "system", content: prompt.system }, { role: "user", content: prompt.user }] }) } }
+    : { url: `${root}/models`, init: { headers } };
+}
+
+function readReply(kind, data) {
+  let text, stop;
+  if (kind === "anthropic") {
+    text = (data.content || []).filter(b => b.type === "text").map(b => b.text).join("");
+    stop = data.stop_reason;
+  } else {
+    const c = data.choices?.[0];
+    text = c?.message?.content || c?.message?.refusal || "";
+    stop = c?.finish_reason;
+  }
+  // Only tagged text is accepted, so a refusal or a cut-off answer never lands in the persona.
+  const m = [...text.matchAll(/<result>([\s\S]*?)<\/result>/gi)].pop();
+  if (m && m[1].trim()) return m[1].trim();
+  if (stop === "max_tokens" || stop === "length") throw new Error("The reply was cut off before it finished. Try a different model or shorter notes.");
+  if (stop === "refusal" || stop === "content_filter") throw new Error("The model declined these notes. Try a different model.");
+  throw new Error(text.trim() ? `The model didn't return persona text. It said: ${text.trim().slice(0, 400)}` : "The model returned an empty reply. Try again or pick a different model.");
+}
+</script>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const store = {
+  get(k) { try { return JSON.parse(localStorage.getItem("personaBuilder." + k)); } catch { return null; } },
+  set(k, v) { try { v === null ? localStorage.removeItem("personaBuilder." + k) : localStorage.setItem("personaBuilder." + k, JSON.stringify(v)); } catch {} }
+};
+const say = (id, msg, bad = false) => { $(id).textContent = msg; $(id).classList.toggle("bad", bad); };
+
+const saved = store.get("draft") || {};
+let state = { ...DEFAULTS, ...saved.state };
+let edited = !!saved.edited;
+let previous = null;
+let job = null;
+
+// ---------- Form ----------
+const controls = {};
+const button = (text, onclick) => Object.assign(document.createElement("button"), { type: "button", textContent: text, onclick });
+const EXTRAS = {
+  name: () => [Object.assign(button("Random name", () => rollName()), { title: "Matches the ethnicity and age below" })],
+  unit: () => {
+    const group = document.createElement("div"); group.className = "seg";
+    group.setAttribute("role", "group"); group.setAttribute("aria-label", "Height unit");
+    for (const [unit, text] of [["imperial", "ft"], ["metric", "cm"]]) {
+      const b = button(text, () => setUnit(unit)); b.dataset.unit = unit; group.append(b);
+    }
+    return [group];
+  }
+};
+for (const [title, fields] of SECTIONS) {
+  const sec = document.createElement("section"), h = document.createElement("h2"), grid = document.createElement("div");
+  h.textContent = title; grid.className = "grid"; sec.append(h, grid);
+  for (const f of fields) {
+    // Fields with a button beside them use a separate label, so the button isn't part of it.
+    const wrap = document.createElement(f.extra ? "div" : "label"), span = document.createElement(f.extra ? "label" : "span");
+    if (f.extra) { span.className = "lab"; span.htmlFor = "f-" + f.k; }
+    wrap.className = ["f", f.t === "check" && "check", f.sub && "sub", f.wide && "wide"].filter(Boolean).join(" ");
+    span.textContent = f.label;
+    const el = document.createElement(f.t === "select" ? "select" : "input");
+    if (f.t === "select") for (const o of f.opts) { const [v, l] = Array.isArray(o) ? o : [o, o]; el.add(new Option(l, v)); }
+    else el.type = f.t === "check" ? "checkbox" : f.t;
+    if (f.min) el.min = f.min;
+    if (f.ph) el.placeholder = f.ph;
+    el.id = "f-" + f.k;
+    el.addEventListener("input", () => { state[f.k] = f.t === "check" ? el.checked : el.value; refresh(); });
+    if (f.t === "check") {
+      wrap.append(el, span);
+      if (f.hint) { const s = document.createElement("small"); s.textContent = f.hint; wrap.append(s); }
+    } else if (f.extra) {
+      const row = document.createElement("div"); row.className = "with-extra"; row.append(el, ...EXTRAS[f.extra]());
+      wrap.append(span, row);
+      if (f.extra === "name") wrap.append(Object.assign(document.createElement("div"), { id: "nameNote", className: "lab", role: "status" }));
+    } else wrap.append(span, el);
+    grid.append(wrap);
+    controls[f.k] = { f, el, wrap };
+  }
+  $("form").append(sec);
+}
+
+// ---------- Name button and height unit ----------
+function rollName() {
+  const { name, matched } = randomName(state);
+  state.name = controls.name.el.value = name;
+  refresh();
+  if (!matched) say("nameNote", `There's no name list for "${clean(state.ethnicity)}", so this is an English name.`);
+}
+// Remembers the last conversion, so switching back restores exactly what was typed.
+let lastHeight = null;
+function setUnit(unit) {
+  const from = state.heightUnit;
+  if (from === unit) return;
+  const before = state.height;
+  if (lastHeight && lastHeight.unit === unit && lastHeight.became === before) state.height = lastHeight.text;
+  else state.height = convertHeight(before, from, unit) ?? before;
+  lastHeight = { unit: from, text: before, became: state.height };
+  state.heightUnit = unit;
+  fillForm(); refresh();
+}
+
+function fillForm() {
+  for (const b of document.querySelectorAll("[data-unit]")) b.setAttribute("aria-pressed", b.dataset.unit === state.heightUnit);
+  controls.height.el.placeholder = state.heightUnit === "metric" ? "173" : "5'8";
+  for (const { f, el } of Object.values(controls)) f.t === "check" ? el.checked = state[f.k] : el.value = state[f.k];
+}
+function saveDraft() { store.set("draft", { state, edited, text: edited ? $("out").value : "", notes: $("notes").value }); }
+function updateOutputInfo() {
+  const n = $("out").value.length;
+  $("count").textContent = `${n.toLocaleString()} characters, about ${Math.round(n / 4).toLocaleString()} tokens`;
+  $("editedBar").hidden = !edited;
+  $("undo").disabled = !previous;
+  $("copy").disabled = $("save").disabled = !n;
+}
+function refresh() {
+  for (const { f, wrap } of Object.values(controls)) if (f.when) wrap.hidden = !f.when(state);
+  const ok = ageOk(state);
+  controls.age.el.setAttribute("aria-invalid", !ok);
+  if (!edited) $("out").value = ok ? buildPersona(state) : "";
+  say("nameNote", "");
+  say("outStatus", ok ? "" : "Age must be a whole number, 18 or older.", !ok);
+  $("run").disabled = !!job || !ok;
+  updateOutputInfo(); saveDraft();
+}
+function remember() { previous = { text: $("out").value, edited, state: { ...state } }; }
+function setEdited(text) { edited = true; $("out").value = text; refresh(); }
+
+for (const name of Object.keys(PRESETS)) $("preset").add(new Option(name, name));
+$("preset").add(new Option("Choose a persona…", "", true, true), 0);
+$("preset").onchange = e => {
+  if (!e.target.value) return;
+  remember();
+  const unit = state.heightUnit;
+  state = { ...DEFAULTS, ...PRESETS[e.target.value] };
+  // Presets are written in feet and inches; keep whichever unit is selected.
+  state.height = convertHeight(state.height, "imperial", unit) ?? state.height; state.heightUnit = unit;
+  edited = false; fillForm(); refresh(); e.target.value = "";
+};
+$("out").oninput = () => { edited = true; updateOutputInfo(); saveDraft(); };
+$("rebuild").onclick = () => { remember(); edited = false; refresh(); };
+$("undo").onclick = () => {
+  if (!previous) return;
+  ({ edited, state } = previous); $("out").value = previous.text; previous = null; fillForm(); refresh();
+};
+$("notes").oninput = saveDraft;
+
+$("copy").onclick = async () => {
+  try { await navigator.clipboard.writeText($("out").value); }
+  catch { $("out").select(); if (!document.execCommand("copy")) return say("outStatus", "Couldn't copy. Select the text and press Ctrl+C.", true); }
+  say("outStatus", "Copied.");
+};
+$("save").onclick = async () => {
+  const file = (clean(state.name).replace(/[<>:"/\\|?*]/g, "").replace(/\s+/g, "_") || "Persona") + ".txt";
+  const text = $("out").value;
+  if (window.showSaveFilePicker) {
+    try {
+      const h = await showSaveFilePicker({ suggestedName: file, types: [{ description: "Text file", accept: { "text/plain": [".txt"] } }] });
+      const w = await h.createWritable(); await w.write(text); await w.close();
+      return say("outStatus", `Saved ${h.name}.`);
+    } catch (e) { if (e.name === "AbortError") return; }
+  }
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([text], { type: "text/plain" })); a.download = file; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  say("outStatus", `Sent ${file} to your downloads.`);
+};
+
+// ---------- Connection settings. Each provider keeps its own key, so one is never sent to another. ----------
+const conn = store.get("conn") || {};
+const keys = store.get("keys") || {};
+conn.models ||= {};
+for (const [id, p] of Object.entries(PROVIDERS)) $("provider").add(new Option(p.label, id));
+$("provider").value = PROVIDERS[conn.provider] ? conn.provider : "openrouter";
+$("base").value = conn.base || "";
+$("remember").checked = Object.keys(keys).length > 0;
+function showProvider() {
+  const id = $("provider").value, p = PROVIDERS[id];
+  $("baseWrap").hidden = id !== "custom";
+  $("key").value = keys[id] || "";
+  $("model").value = conn.models[id] ?? p.model;
+  $("models").replaceChildren();
+  $("provHint").textContent = p.hint;
+}
+function saveConn() {
+  const id = $("provider").value;
+  conn.provider = id; conn.base = $("base").value; conn.models[id] = $("model").value.trim();
+  if ($("key").value.trim()) keys[id] = $("key").value.trim(); else delete keys[id];
+  store.set("conn", conn); store.set("keys", $("remember").checked ? keys : null);
+}
+$("provider").onchange = () => { conn.provider = $("provider").value; showProvider(); saveConn(); };
+for (const id of ["base", "key", "model", "remember"]) $(id).addEventListener("input", saveConn);
+showProvider();
+
+function connection(needModel) {
+  const kind = $("provider").value;
+  const c = { kind, base: kind === "custom" ? $("base").value.trim() : PROVIDERS[kind].base, key: $("key").value.trim(), model: $("model").value.trim() };
+  const missing = !/^https?:\/\//i.test(c.base) ? "Enter a base URL starting with http:// or https://."
+    : !c.key && (kind === "anthropic" || kind === "openai" || (kind === "openrouter" && needModel)) ? "Enter your API key first."
+    : needModel && !c.model ? "Choose a model first." : "";
+  if (missing) { $("conn").open = true; throw new Error(missing); }
+  return c;
+}
+async function call({ url, init }, signal) {
+  let res;
+  try { res = await fetch(url, { ...init, signal }); }
+  catch (e) {
+    if (e.name === "AbortError") throw e;
+    throw new Error("Couldn't reach the provider. Check your connection, the URL, and that the server allows browser requests (CORS).");
+  }
+  const raw = await res.text();
+  let data = null; try { data = JSON.parse(raw); } catch {}
+  const detail = data?.error?.message || (typeof data?.error === "string" ? data.error : "");
+  if (!res.ok || data?.error) throw new Error(`${res.status === 401 ? "The API key was rejected." : `The provider returned an error (${res.status}).`} ${detail || (data ? "" : raw.slice(0, 200))}`.trim());
+  if (!data) throw new Error("The provider's reply wasn't valid JSON. Check the base URL.");
+  return data;
+}
+
+$("load").onclick = async () => {
+  try {
+    const c = connection(false);
+    say("llmStatus", "Loading models…"); $("load").disabled = true;
+    const data = await call(buildRequest(c.kind, c));
+    const ids = (data.data || []).map(m => m.id).filter(Boolean).sort();
+    if ($("provider").value !== c.kind) return say("llmStatus", "");
+    $("models").replaceChildren(...ids.map(id => new Option(id, id)));
+    say("llmStatus", ids.length ? `${ids.length} models loaded. Type in the Model box to search them.` : "The provider listed no models.");
+  } catch (e) { say("llmStatus", e.message, true); }
+  finally { $("load").disabled = false; }
+};
+
+$("run").onclick = async () => {
+  const notes = $("notes").value.trim(), persona = $("out").value.trim();
+  const mode = document.querySelector("[name=mode]:checked").value;
+  try {
+    if (!notes) throw new Error("Write some notes first.");
+    if (!persona) throw new Error("The persona text is empty. Rebuild it from the options first.");
+    if (mentionsMinor(notes) || mentionsMinor(persona)) throw new Error("The notes or persona mention an age under 18. Everyone must be 18 or older.");
+    const c = connection(true);
+    job = new AbortController();
+    $("run").disabled = true; $("cancel").hidden = false; $("out").readOnly = true;
+    say("llmStatus", `Waiting for ${c.model}…`);
+    const text = readReply(c.kind, await call(buildRequest(c.kind, c, buildPrompt(persona, notes, mode)), job.signal));
+    if (mentionsMinor(text)) throw new Error("The reply mentioned an age under 18, so it was discarded.");
+    remember();
+    // Read the box again: options may have changed while waiting.
+    setEdited(mode === "weave" ? text : `${$("out").value.trim()}\n\n${text}`);
+    say("llmStatus", mode === "weave" ? "Persona rewritten. Use Undo last replace to go back." : "Section added at the end. Use Undo last replace to remove it.");
+  } catch (e) { e.name === "AbortError" ? say("llmStatus", "Cancelled.") : say("llmStatus", e.message, true); }
+  finally { job = null; $("cancel").hidden = true; $("out").readOnly = false; $("run").disabled = !ageOk(state); }
+};
+$("cancel").onclick = () => job?.abort();
+
+// ---------- Start ----------
+fillForm();
+$("notes").value = saved.notes || "";
+if (edited) $("out").value = saved.text || "";
+refresh();
+</script>
+</body>
+</html>
