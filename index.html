@@ -673,8 +673,8 @@ function loadTemplate(t) {
 $("preset").onchange = async e => {
   const choice = e.target.value; e.target.value = "";
   if (choice === "default") return loadTemplate({ state: DEFAULTS, edited: false, text: "" });
-  const file = choice.slice(5);
-  try { loadTemplate(fromFile(await (await personas.get(file)()).text())); }
+  const file = choice.slice(5), source = choice.startsWith("site:") ? hosted : personas;
+  try { loadTemplate(fromFile(await (await source.get(file)()).text())); }
   catch (err) { say("outStatus", `Couldn't load ${file}: ${err.message}.`, true); }
 };
 $("out").oninput = () => { edited = true; updateOutputInfo(); saveDraft(); };
@@ -705,6 +705,7 @@ $("export").onclick = () => {
 // Chrome and Edge can read and save to a folder the user picks. Other browsers can only read it, so saving downloads a file.
 const CAN_PICK = typeof window.showDirectoryPicker === "function";
 let personas = new Map();   // file name -> function returning its File
+let hosted = new Map();     // the same, for the personas published with the site
 let folder = null;          // folder in use
 let knownFolder = null;     // folder from last time, which the browser may need permission to reopen
 
@@ -721,14 +722,23 @@ function idb(mode, action) {
   });
 }
 
+function showTemplates() {
+  const group = (label, prefix, names) => {
+    const el = document.createElement("optgroup");
+    el.label = label;
+    el.append(...names.map(n => new Option(n.replace(/\.json$/i, "").replace(/_/g, " "), prefix + n)));
+    return names.length ? [el] : [];
+  };
+  $("preset").replaceChildren(new Option("Choose a persona…", ""), new Option("Default (shared traits)", "default"),
+    ...group("Your folder", "file:", [...personas.keys()]),
+    // A copy in your folder replaces the published one.
+    ...group("Published on this site", "site:", [...hosted.keys()].filter(n => !personas.has(n))));
+}
 function showPersonas(found, where) {
   const names = [...found.keys()].sort((a, b) => a.localeCompare(b));
   const changed = names.join("/") !== [...personas.keys()].join("/") || !$("preset").length;
   personas = new Map(names.map(n => [n, found.get(n)]));
-  if (changed) {
-    const label = n => n.replace(/\.json$/i, "").replace(/_/g, " ");
-    $("preset").replaceChildren(new Option("Choose a persona…", ""), new Option("Default (shared traits)", "default"), ...names.map(n => new Option(label(n), "file:" + n)));
-  }
+  if (changed) showTemplates();
   $("folder").textContent = where ? "Change folder" : knownFolder ? "Reconnect personas folder" : "Open personas folder";
   say("folderStatus", !where ? "" : names.length ? `${names.length} persona${names.length === 1 ? "" : "s"} loaded` : `No personas in "${where}" yet`);
 }
@@ -797,7 +807,20 @@ $("save").onclick = async () => {
   } catch (e) { say("outStatus", `Couldn't save ${file}: ${e.message}`, true); }
 };
 
+// The published site lists its personas in personas.json. Opened as a local file, the page only uses the folder.
+async function loadHosted() {
+  const get = async path => {
+    const res = await fetch(path, { cache: "no-cache" });
+    if (!res.ok) throw new Error(`the site answered with error ${res.status}`);
+    return res;
+  };
+  const names = (await (await get("personas.json")).json()).sort((a, b) => a.localeCompare(b));
+  hosted = new Map(names.map(n => [n, () => get("personas/" + encodeURIComponent(n))]));
+  showTemplates();
+}
+
 showPersonas(new Map(), "");
+if (/^https?:$/.test(location.protocol)) loadHosted().catch(() => { if (!$("folderStatus").textContent) say("folderStatus", "Couldn't load the site's personas.", true); });
 if (CAN_PICK) idb("readonly", s => s.get("folder")).then(async handle => {
   if (!handle || folder) return;
   knownFolder = handle;
@@ -833,7 +856,7 @@ showProvider();
 
 // App preview panes load the page from their own address type and block its internet access.
 const IN_PREVIEW = !["http:", "https:", "file:"].includes(location.protocol);
-const PREVIEW_MESSAGE = "This preview blocks internet access, so the language model can't be reached. Open persona-builder.html in Chrome or Edge instead (double-click it in its folder). Your text and key don't carry over, so copy anything you want to keep.";
+const PREVIEW_MESSAGE = "This preview blocks internet access, so the language model can't be reached. Open index.html in Chrome or Edge instead (double-click it in its folder). Your text and key don't carry over, so copy anything you want to keep.";
 $("previewNote").hidden = !IN_PREVIEW;
 $("previewNote").textContent = PREVIEW_MESSAGE;
 

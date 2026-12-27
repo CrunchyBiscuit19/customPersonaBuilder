@@ -1,0 +1,4 @@
+---
+# GitHub Pages fills this in with every JSON file in the personas folder, so the page can list them.
+---
+[{% assign files = site.static_files | where: "extname", ".json" %}{% assign sep = "" %}{% for f in files %}{% if f.path contains "/personas/" %}{{ sep }}{{ f.name | jsonify }}{% assign sep = "," %}{% endif %}{% endfor %}]
